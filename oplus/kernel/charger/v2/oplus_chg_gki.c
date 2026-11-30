@@ -911,9 +911,25 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
 		pval->intval = chip->batt_capacity_mah * 1000;
 		break;
-	case POWER_SUPPLY_PROP_CHARGE_FULL:
-		pval->intval = chip->batt_fcc * 1000;
+	case POWER_SUPPLY_PROP_CHARGE_FULL: {
+		int soh = 0, soh_coeff = 0;
+
+		/* Scale design capacity by gauge SOH to match stock battery health */
+		if (chip->gauge_topic) {
+			if (!oplus_mms_get_item_data(chip->gauge_topic, GAUGE_ITEM_SOH, &data, false))
+				soh = data.intval;
+			if (!oplus_mms_get_item_data(chip->gauge_topic, GAUGE_ITEM_SOH_COEFF, &data, false))
+				soh_coeff = data.intval;
+		}
+		if (soh > 0 && soh <= 100) {
+			if (soh_coeff > 0)
+				soh = min(soh + soh_coeff * soh / 100, 100);
+			pval->intval = chip->batt_capacity_mah * soh / 100 * 1000;
+		} else {
+			pval->intval = chip->batt_fcc * 1000;
+		}
 		break;
+	}
 	case POWER_SUPPLY_PROP_ENERGY_FULL:
 		oplus_gauge_get_qmax(chip->gauge_topic, 0, &batt_qmax_0);
 		oplus_gauge_get_qmax(chip->gauge_topic, 1, &batt_qmax_1);
